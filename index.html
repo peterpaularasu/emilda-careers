@@ -71,6 +71,25 @@
               animation: sh 1.2s infinite linear; }
   @keyframes sh { to { background-position: -200% 0; } }
   @media (prefers-reduced-motion: reduce) { .skeleton { animation: none; } .role-card { transition: none; } }
+  /* group-meeting booking (?book=token) */
+  .day { margin: 22px 0 8px; font-size: 14px; font-weight: 700; color: var(--ink); text-transform: uppercase; letter-spacing: .04em; }
+  .slots { display: grid; gap: 10px; }
+  .slot { display: flex; gap: 12px; align-items: flex-start; background: var(--card); border: 1px solid var(--line); border-radius: var(--r);
+          padding: 14px 16px; cursor: pointer; }
+  .slot:hover { border-color: var(--ink); }
+  .slot input { margin-top: 5px; width: 18px; height: 18px; flex: none; accent-color: var(--ink); }
+  .slot:has(input:checked) { border-color: var(--ink); outline: 2px solid var(--ink); }
+  .slot .t { font-weight: 700; color: var(--ink); }
+  .slot .s { font-size: 14px; color: var(--mute); margin-top: 2px; }
+  .few { font-size: 12px; font-weight: 700; color: #854f0b; background: #faeeda; border-radius: 999px; padding: 2px 8px; margin-left: 6px; }
+  .booked { background: var(--ok-soft); border: 1px solid #c0dd97; border-radius: var(--r); padding: 18px 20px; margin: 22px 0 6px; }
+  .booked h3 { color: var(--ok); }
+  .booked p { margin: 6px 0 0; }
+  .actions { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 14px; }
+  button.ghost { background: transparent; color: var(--ink); border: 1px solid var(--ink); }
+  a.btn-link { display: inline-block; font-weight: 700; font-size: 16px; text-decoration: none; color: var(--ink);
+               border: 1px solid var(--ink); border-radius: 999px; padding: 12px 24px; }
+  button.ghost.bad { color: var(--bad); border-color: var(--bad); }
 </style>
 </head>
 <body>
@@ -296,8 +315,126 @@ async function submit(e, r) {
   }
 }
 
+// ---------- group-meeting booking: ?book=<private token> ----------
+const BOOK = qs.get("book");
+const DAY = new Intl.DateTimeFormat("en-IN", { timeZone: "Asia/Kolkata", weekday: "long", day: "numeric", month: "long" });
+let bookState = null;
+
+async function bookCall(method, path, body) {
+  const res = await fetch(API + path, method === "GET" ? {} : {
+    method, headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.error || "Something went wrong. Please try again.");
+  return data;
+}
+
+function icsFor(st) {
+  const b = st.booked;
+  const start = new Date(b.starts_at), end = new Date(start.getTime() + (b.minutes || 45) * 60000);
+  const f = (d) => d.toISOString().replace(/[-:]/g, "").replace(/\.\d{3}/, "");
+  const lines = ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//Emilda & Co//Careers//EN", "BEGIN:VEVENT",
+    `UID:${b.id}-${f(start)}@emilda-careers`, `DTSTAMP:${f(new Date())}`, `DTSTART:${f(start)}`, `DTEND:${f(end)}`,
+    `SUMMARY:${st.role} group meeting · ${st.company}`, `DESCRIPTION:${String(b.place || "").replace(/[\n,;]/g, " ")}`,
+    "END:VEVENT", "END:VCALENDAR"];
+  return URL.createObjectURL(new Blob([lines.join("\r\n")], { type: "text/calendar" }));
+}
+
+function renderBooking(errMsg) {
+  const st = bookState;
+  document.title = `Group meeting · ${st.role} · Emilda & Co`;
+  const groups = [];
+  for (const s of st.slots) {
+    const day = DAY.format(new Date(s.starts_at));
+    let g = groups.find((x) => x.day === day);
+    if (!g) groups.push(g = { day, items: [] });
+    g.items.push(s);
+  }
+  const timeOnly = (label) => label.split(", ").slice(1).join(", ") || label;
+  const slotList = groups.map((g) => `
+    <div class="day">${esc(g.day)}</div>
+    <div class="slots">${g.items.map((s) => `
+      <label class="slot"><input type="radio" name="slot" value="${s.id}">
+        <span><span class="t">${esc(timeOnly(s.label))}</span>${s.almost_full ? '<span class="few">Few seats left</span>' : ""}
+          <div class="s">${esc(s.minutes)} min · ${esc(s.place)}${s.host ? ` · with our ${esc(s.host)}` : ""}</div>
+          ${s.note ? `<div class="s">${esc(s.note)}</div>` : ""}</span></label>`).join("")}</div>`).join("");
+  const booked = st.booked ? `
+    <div class="booked">
+      <h3>You're booked</h3>
+      <p><strong>${esc(st.booked.label)}</strong> · ${esc(st.booked.minutes)} min</p>
+      <p>${esc(st.booked.place)}</p>
+      ${st.booked.note ? `<p class="muted">${esc(st.booked.note)}</p>` : ""}
+      <div class="actions">
+        <a class="btn-link" href="${icsFor(st)}" download="emilda-group-meeting.ics">Add to calendar</a>
+        ${st.can_change ? '<button type="button" class="ghost bad" id="cancelBtn">Cancel booking</button>' : ""}
+      </div>
+      ${st.can_change ? "" : '<p class="muted" style="margin-top:10px">It\'s less than an hour away, so it can\'t be changed here. Reply to our message if something comes up.</p>'}
+    </div>` : "";
+  const picker = !st.booked || st.can_change ? (st.slots.length ? `
+    <h2>${st.booked ? "Need a different time?" : "Pick a time"}</h2>
+    <form id="bf" novalidate style="padding:0;border:0;background:none;margin:0 0 48px">
+      ${slotList}
+      <div id="bookErr">${errMsg ? `<div class="banner bad">${esc(errMsg)}</div>` : ""}</div>
+      <div style="margin-top:18px"><button id="bookBtn" type="submit">${st.booked ? "Change to this time" : "Book this time"}</button></div>
+    </form>` : `
+    <div class="empty"><h3>${st.booked ? "No other times right now" : "No times are open right now"}</h3>
+      <p class="muted" style="margin:6px 0 0">${st.booked ? "Your booking above stands." : "We're adding new times soon and will message you when they're open."}</p></div>`) : "";
+  app.innerHTML = `
+    <div class="hero">
+      <h1>Group meeting</h1>
+      <p class="lead">Hi ${esc(st.first_name)}, thanks for applying for <strong>${esc(st.role)}</strong> at ${esc(st.company)}.
+        ${st.booked ? "Here are your meeting details." : "Pick a time that suits you for a short group meeting with our team."}</p>
+    </div>
+    ${booked}${picker}`;
+  const bf = document.getElementById("bf");
+  if (bf) bf.addEventListener("submit", onBook);
+  const cb = document.getElementById("cancelBtn");
+  if (cb) cb.addEventListener("click", onCancel);
+}
+
+async function onBook(e) {
+  e.preventDefault();
+  const pick = e.target.querySelector("input[name=slot]:checked");
+  if (!pick) { document.getElementById("bookErr").innerHTML = '<div class="banner bad">Choose a time first.</div>'; return; }
+  const btn = document.getElementById("bookBtn");
+  btn.disabled = true; btn.textContent = "Booking…";
+  try {
+    bookState = await bookCall("POST", "/book", { t: BOOK, slot_id: Number(pick.value) });
+    renderBooking();
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  } catch (err) {
+    try { bookState = await bookCall("GET", `/booking?t=${encodeURIComponent(BOOK)}`); } catch { /* keep the old list */ }
+    renderBooking(err.message);
+  }
+}
+
+async function onCancel() {
+  if (!confirm("Cancel your group meeting booking?")) return;
+  const btn = document.getElementById("cancelBtn");
+  btn.disabled = true;
+  try {
+    bookState = await bookCall("POST", "/book_cancel", { t: BOOK });
+    renderBooking();
+  } catch (err) {
+    renderBooking(err.message);
+  }
+}
+
+async function showBooking() {
+  const robots = document.createElement("meta");
+  robots.name = "robots"; robots.content = "noindex";
+  document.head.appendChild(robots);
+  try {
+    bookState = await bookCall("GET", `/booking?t=${encodeURIComponent(BOOK)}`);
+  } catch (e) {
+    app.innerHTML = `<div class="hero"><h1>Group meeting</h1></div><div class="empty"><h3>${esc(e.message)}</h3>
+      <p class="muted" style="margin:6px 0 0">See our <a href="./">open roles</a>.</p></div>`;
+    return;
+  }
+  renderBooking();
+}
+
 const slug = qs.get("r");
-slug ? showRole(slug) : showList();
+BOOK ? showBooking() : slug ? showRole(slug) : showList();
 </script>
 </body>
 </html>
