@@ -112,8 +112,9 @@ document.getElementById("homeLink").href = link();
 function pay(r) {
   if (!r.pay) return "";
   const { min, max } = r.pay;
-  if (min && max) return `${inr(min)}–${inr(max)} / month`;
-  return `${inr(min || max)} / month`;
+  const note = r.pay.note ? ` ${r.pay.note}` : "";
+  if (min && max) return `${inr(min)}–${inr(max)} / month${note}`;
+  return `${inr(min || max)} / month${note}`;
 }
 function pills(r) {
   const out = [];
@@ -220,12 +221,12 @@ async function showRole(slug) {
         <div><label for="phone">WhatsApp number</label><input id="phone" name="phone" type="tel" autocomplete="tel" inputmode="tel" placeholder="98765 43210" required>
           <div class="hint">Add the country code if you're outside India.</div></div>
         <div><label for="city">City you live in now</label><input id="city" name="city" type="text" autocomplete="address-level2" required></div>
-        <div><label for="relocate">If you don't live in ${esc(loc)}, would you move there?</label>
-          <select id="relocate" name="relocate" required><option value="">Choose</option><option value="yes">Yes, or I already live there</option><option value="no">No</option></select></div>
+        <div><label for="relocate">Can you work from ${esc(loc)} every day?</label>
+          <select id="relocate" name="relocate" required><option value="">Choose</option><option value="yes">Yes (I live there, can commute, or will move)</option><option value="no">No</option></select></div>
         <div><label for="exp">Years of work experience</label><input id="exp" name="experience_years" type="number" min="0" max="50" step="0.5" inputmode="decimal" required></div>
         <div><label for="notice">When can you join?</label>
           <select id="notice" name="notice_days" required><option value="">Choose</option><option value="0">Immediately</option>
-          <option value="15">In 15 days</option><option value="30">In 30 days</option><option value="60">In 60 days</option><option value="90">90 days or more</option></select></div>
+          <option value="7">Within a week</option><option value="15">In 15 days</option><option value="30">In 30 days</option><option value="60">In 60 days</option><option value="90">90 days or more</option></select></div>
         <div><label for="cur">Current monthly pay (₹) <span class="opt">optional</span></label><input id="cur" name="current_pay" type="number" min="0" step="500" inputmode="numeric"></div>
         <div><label for="exp_pay">Expected monthly pay (₹)</label><input id="exp_pay" name="expected_pay" type="number" min="0" step="500" inputmode="numeric" required></div>
         ${r.role_question ? `<div class="full"><label for="answer">${esc(r.role_question)}</label><textarea id="answer" name="answer" maxlength="2000" required></textarea></div>` : ""}
