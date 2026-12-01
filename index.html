@@ -463,16 +463,12 @@ function renderMeet(errMsg) {
       <h2>Pick a time</h2>
       ${slotListHTML(st.slots)}
       <div class="details">
-        <h3 style="margin-bottom:14px">Your details</h3>
         <div class="hp" aria-hidden="true"><label>Website <input type="text" name="website" tabindex="-1" autocomplete="off"></label></div>
         <div class="grid">
-          <div class="full"><label for="m_name">Full name</label><input id="m_name" name="name" type="text" autocomplete="name" required></div>
-          <div><label for="m_phone">WhatsApp number</label><input id="m_phone" name="phone" type="tel" autocomplete="tel" inputmode="tel" placeholder="98765 43210" required>
-            <div class="hint">Add the country code if you're outside India.</div></div>
-          <div><label for="m_email">Email</label><input id="m_email" name="email" type="email" autocomplete="email" required></div>
-          <div class="full"><label for="m_li">LinkedIn profile <span class="opt">optional</span></label><input id="m_li" name="linkedin" type="url" placeholder="https://www.linkedin.com/in/…"></div>
+          <div><label for="m_name">Your name</label><input id="m_name" name="name" type="text" autocomplete="name" required></div>
+          <div><label for="m_phone">WhatsApp number <span class="opt">optional</span></label><input id="m_phone" name="phone" type="tel" autocomplete="tel" inputmode="tel" placeholder="98765 43210">
+            <div class="hint">${esc(st.contact_note || "")}</div></div>
           ${p && p.accept_text ? `<div class="full"><label class="consent strong"><input type="checkbox" name="accept_pay" value="yes" required><span>${esc(p.accept_text)}</span></label></div>` : ""}
-          <div class="full"><label class="consent"><input type="checkbox" name="consent" value="yes" required><span>${esc(st.consent_text)}</span></label></div>
         </div>
       </div>
       <div id="meetErr">${errMsg ? `<div class="banner bad">${esc(errMsg)}</div>` : ""}</div>
@@ -487,6 +483,9 @@ function renderMeet(errMsg) {
       <p class="lead"><strong>${esc(st.role)}</strong> at ${esc(st.company)}${st.location ? `, ${esc(st.location)}` : ""}.
         ${st.intro ? esc(st.intro) : "Pick a time below."}</p>
     </div>
+    ${(() => { let mine = null; try { mine = localStorage.getItem("emilda-meet:" + MEET); } catch { /* private mode */ }
+      return mine ? `<div class="booked"><h3>You've already booked</h3>
+        <p><a href="?book=${encodeURIComponent(mine)}">See or change your booking</a></p></div>` : ""; })()}
     ${payBox(p)}${form}`;
   const mf = document.getElementById("mf");
   if (!mf) return;
@@ -506,14 +505,10 @@ function validateMeet(form) {
     err.innerHTML = '<div class="banner bad">Choose a time first.</div>';
     first = form.querySelector("input[name=slot]");
   }
-  if (v("name").value.trim().length < 2) bad(v("name"), "Enter your full name.");
+  if (v("name").value.trim().length < 2) bad(v("name"), "Enter your name.");
   const digits = v("phone").value.replace(/\D/g, "");
-  if (digits.length < 10 || digits.length > 15) bad(v("phone"), "Enter a valid WhatsApp number.");
-  if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(v("email").value.trim())) bad(v("email"), "Enter a valid email address.");
-  const li = v("linkedin").value.trim();
-  if (li && !/^https?:\/\/([a-z]+\.)?linkedin\.com\//i.test(li)) bad(v("linkedin"), "Paste the full LinkedIn link, or leave it empty.");
+  if (digits && (digits.length < 10 || digits.length > 15)) bad(v("phone"), "Check the number, or leave it empty.");
   if (v("accept_pay") && !v("accept_pay").checked) bad(v("accept_pay"), "Please read how pay works above and tick this to confirm.");
-  if (!v("consent").checked) bad(v("consent"), "Tick this so we can book you in.");
   if (first) first.focus();
   return !first;
 }
@@ -529,20 +524,19 @@ async function onMeetBook(e) {
     const data = await bookCall("POST", "/meet_book", {
       r: MEET, test: TEST, src: SRC, website: v("website").value,
       slot_id: Number(form.querySelector("input[name=slot]:checked").value),
-      name: v("name").value.trim(), phone: v("phone").value.trim(), email: v("email").value.trim(),
-      linkedin: v("linkedin").value.trim(), accept_pay: v("accept_pay") ? v("accept_pay").checked : false,
-      consent: v("consent").checked,
+      name: v("name").value.trim(), phone: v("phone").value.trim(),
+      accept_pay: v("accept_pay") ? v("accept_pay").checked : false,
     });
     if (!data.token) throw new Error("Something went wrong. Please try again.");
     // From here on it's their private booking page: they can come back to it to change or cancel.
+    try { localStorage.setItem("emilda-meet:" + MEET, data.token); } catch { /* private mode */ }
     history.replaceState(null, "", "?book=" + encodeURIComponent(data.token));
     BOOK = data.token;
     bookState = data;
     renderBooking();
     window.scrollTo({ top: 0, behavior: "smooth" });
   } catch (err) {
-    const keep = { name: v("name").value, phone: v("phone").value, email: v("email").value, linkedin: v("linkedin").value,
-      accept_pay: v("accept_pay")?.checked, consent: v("consent").checked };
+    const keep = { name: v("name").value, phone: v("phone").value, accept_pay: v("accept_pay")?.checked };
     try { meetState = await bookCall("GET", `/meet?r=${encodeURIComponent(MEET)}${TEST ? "&test=1" : ""}`); } catch { /* keep the old list */ }
     renderMeet(err.message);
     const f2 = document.getElementById("mf");
