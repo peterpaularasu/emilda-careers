@@ -362,7 +362,8 @@ function slotListHTML(slots) {
     <div class="slots">${g.items.map((s) => `
       <label class="slot"><input type="radio" name="slot" value="${s.id}">
         <span><span class="t">${esc(timeOnly(s.label))}</span>${s.almost_full ? '<span class="few">Few seats left</span>' : ""}
-          <div class="s">${esc(s.minutes)} min · ${esc(s.place)}${s.host ? ` · with our ${esc(s.host)}` : ""}</div>
+          <div class="s">${esc(s.minutes)} min${s.host ? ` · with our ${esc(s.host)}` : ""}</div>
+          <div class="s">${esc(s.place)}</div>
           ${s.note ? `<div class="s">${esc(s.note)}</div>` : ""}</span></label>`).join("")}</div>`).join("");
 }
 const payBox = (pay) => pay ? `
@@ -400,7 +401,7 @@ function renderBooking(errMsg) {
       <p class="lead">Hi ${esc(st.first_name)}, thanks for applying for <strong>${esc(st.role)}</strong> at ${esc(st.company)}.
         ${st.booked ? "Here are your meeting details." : "Pick a time that suits you for a short group meeting with our team."}</p>
     </div>
-    ${booked}${st.booked ? "" : payBox(st.pay)}${picker}${st.booked ? payBox(st.pay) : ""}`;
+    ${booked}${st.booked ? "" : payBox(st.pay)}${picker}${st.booked && st.pay ? payBox({ ...st.pay, title: "How pay works" }) : ""}`;
   const bf = document.getElementById("bf");
   if (bf) bf.addEventListener("submit", onBook);
   const cb = document.getElementById("cancelBtn");
