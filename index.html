@@ -90,6 +90,15 @@
   a.btn-link { display: inline-block; font-weight: 700; font-size: 16px; text-decoration: none; color: var(--ink);
                border: 1px solid var(--ink); border-radius: 999px; padding: 12px 24px; }
   button.ghost.bad { color: var(--bad); border-color: var(--bad); }
+  /* shared booking link (?meet=slug): pay terms people accept before booking */
+  .paybox { background: #fff8ec; border: 1px solid #ef9f27; border-radius: var(--r); padding: 18px 20px; margin: 22px 0 6px; }
+  .paybox h3 { color: #633806; }
+  .paybox ul { margin: 10px 0 0; padding-left: 20px; }
+  .paybox li { margin: 6px 0; }
+  .paybox li:first-child { font-weight: 700; color: var(--ink); }
+  .details { background: var(--card); border: 1px solid var(--line); border-radius: var(--r); padding: 20px; margin-top: 22px; }
+  .details .consent + .consent { margin-top: 12px; }
+  .details .consent.strong { font-weight: 500; color: var(--ink); }
 </style>
 </head>
 <body>
@@ -316,7 +325,7 @@ async function submit(e, r) {
 }
 
 // ---------- group-meeting booking: ?book=<private token> ----------
-const BOOK = qs.get("book");
+let BOOK = qs.get("book");
 const DAY = new Intl.DateTimeFormat("en-IN", { timeZone: "Asia/Kolkata", weekday: "long", day: "numeric", month: "long" });
 let bookState = null;
 
@@ -339,24 +348,31 @@ function icsFor(st) {
   return URL.createObjectURL(new Blob([lines.join("\r\n")], { type: "text/calendar" }));
 }
 
-function renderBooking(errMsg) {
-  const st = bookState;
-  document.title = `Group meeting · ${st.role} · Emilda & Co`;
+function slotListHTML(slots) {
   const groups = [];
-  for (const s of st.slots) {
+  for (const s of slots) {
     const day = DAY.format(new Date(s.starts_at));
     let g = groups.find((x) => x.day === day);
     if (!g) groups.push(g = { day, items: [] });
     g.items.push(s);
   }
   const timeOnly = (label) => label.split(", ").slice(1).join(", ") || label;
-  const slotList = groups.map((g) => `
+  return groups.map((g) => `
     <div class="day">${esc(g.day)}</div>
     <div class="slots">${g.items.map((s) => `
       <label class="slot"><input type="radio" name="slot" value="${s.id}">
         <span><span class="t">${esc(timeOnly(s.label))}</span>${s.almost_full ? '<span class="few">Few seats left</span>' : ""}
           <div class="s">${esc(s.minutes)} min · ${esc(s.place)}${s.host ? ` · with our ${esc(s.host)}` : ""}</div>
           ${s.note ? `<div class="s">${esc(s.note)}</div>` : ""}</span></label>`).join("")}</div>`).join("");
+}
+const payBox = (pay) => pay ? `
+  <div class="paybox"><h3>${esc(pay.title)}</h3>
+    <ul>${pay.points.map((x) => `<li>${esc(x)}</li>`).join("")}</ul></div>` : "";
+
+function renderBooking(errMsg) {
+  const st = bookState;
+  document.title = `Group meeting · ${st.role} · Emilda & Co`;
+  const slotList = slotListHTML(st.slots);
   const booked = st.booked ? `
     <div class="booked">
       <h3>You're booked</h3>
@@ -384,7 +400,7 @@ function renderBooking(errMsg) {
       <p class="lead">Hi ${esc(st.first_name)}, thanks for applying for <strong>${esc(st.role)}</strong> at ${esc(st.company)}.
         ${st.booked ? "Here are your meeting details." : "Pick a time that suits you for a short group meeting with our team."}</p>
     </div>
-    ${booked}${picker}`;
+    ${booked}${st.booked ? "" : payBox(st.pay)}${picker}${st.booked ? payBox(st.pay) : ""}`;
   const bf = document.getElementById("bf");
   if (bf) bf.addEventListener("submit", onBook);
   const cb = document.getElementById("cancelBtn");
@@ -433,8 +449,126 @@ async function showBooking() {
   renderBooking();
 }
 
+// ---------- shared booking link: ?meet=<role slug> ----------
+const MEET = qs.get("meet");
+let meetState = null;
+
+function renderMeet(errMsg) {
+  const st = meetState;
+  document.title = `Book your group interview · ${st.role} · Emilda & Co`;
+  const p = st.pay;
+  const form = st.slots.length ? `
+    <form id="mf" novalidate style="padding:0;border:0;background:none;margin:0 0 48px">
+      <h2>Pick a time</h2>
+      ${slotListHTML(st.slots)}
+      <div class="details">
+        <h3 style="margin-bottom:14px">Your details</h3>
+        <div class="hp" aria-hidden="true"><label>Website <input type="text" name="website" tabindex="-1" autocomplete="off"></label></div>
+        <div class="grid">
+          <div class="full"><label for="m_name">Full name</label><input id="m_name" name="name" type="text" autocomplete="name" required></div>
+          <div><label for="m_phone">WhatsApp number</label><input id="m_phone" name="phone" type="tel" autocomplete="tel" inputmode="tel" placeholder="98765 43210" required>
+            <div class="hint">Add the country code if you're outside India.</div></div>
+          <div><label for="m_email">Email</label><input id="m_email" name="email" type="email" autocomplete="email" required></div>
+          <div class="full"><label for="m_li">LinkedIn profile <span class="opt">optional</span></label><input id="m_li" name="linkedin" type="url" placeholder="https://www.linkedin.com/in/…"></div>
+          ${p && p.accept_text ? `<div class="full"><label class="consent strong"><input type="checkbox" name="accept_pay" value="yes" required><span>${esc(p.accept_text)}</span></label></div>` : ""}
+          <div class="full"><label class="consent"><input type="checkbox" name="consent" value="yes" required><span>${esc(st.consent_text)}</span></label></div>
+        </div>
+      </div>
+      <div id="meetErr">${errMsg ? `<div class="banner bad">${esc(errMsg)}</div>` : ""}</div>
+      <div style="margin-top:18px"><button id="meetBtn" type="submit">Book my seat</button></div>
+    </form>` : `
+    <div class="empty"><h3>All times for the next two days are full</h3>
+      <p class="muted" style="margin:6px 0 0">New times open every day. Please open this link again tomorrow.</p></div>`;
+  app.innerHTML = `
+    <div class="hero">
+      ${st.is_test ? '<span class="pill test">Test role</span>' : ""}
+      <h1>Book your group interview</h1>
+      <p class="lead"><strong>${esc(st.role)}</strong> at ${esc(st.company)}${st.location ? `, ${esc(st.location)}` : ""}.
+        ${st.intro ? esc(st.intro) : "Pick a time below."}</p>
+    </div>
+    ${payBox(p)}${form}`;
+  const mf = document.getElementById("mf");
+  if (!mf) return;
+  mf.addEventListener("submit", onMeetBook);
+  mf.querySelectorAll("input").forEach((el) =>
+    el.addEventListener("input", () => { const n = el.closest("div").querySelector(".err"); if (n) n.remove(); }));
+}
+
+function validateMeet(form) {
+  form.querySelectorAll(".err").forEach((n) => n.remove());
+  let first = null;
+  const bad = (el, msg) => { fieldError(el, msg); first = first || el; };
+  const v = (n) => form.elements[n];
+  const err = document.getElementById("meetErr");
+  err.innerHTML = "";
+  if (!form.querySelector("input[name=slot]:checked")) {
+    err.innerHTML = '<div class="banner bad">Choose a time first.</div>';
+    first = form.querySelector("input[name=slot]");
+  }
+  if (v("name").value.trim().length < 2) bad(v("name"), "Enter your full name.");
+  const digits = v("phone").value.replace(/\D/g, "");
+  if (digits.length < 10 || digits.length > 15) bad(v("phone"), "Enter a valid WhatsApp number.");
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(v("email").value.trim())) bad(v("email"), "Enter a valid email address.");
+  const li = v("linkedin").value.trim();
+  if (li && !/^https?:\/\/([a-z]+\.)?linkedin\.com\//i.test(li)) bad(v("linkedin"), "Paste the full LinkedIn link, or leave it empty.");
+  if (v("accept_pay") && !v("accept_pay").checked) bad(v("accept_pay"), "Please read how pay works above and tick this to confirm.");
+  if (!v("consent").checked) bad(v("consent"), "Tick this so we can book you in.");
+  if (first) first.focus();
+  return !first;
+}
+
+async function onMeetBook(e) {
+  e.preventDefault();
+  const form = e.target;
+  if (!validateMeet(form)) return;
+  const v = (n) => form.elements[n];
+  const btn = document.getElementById("meetBtn");
+  btn.disabled = true; btn.textContent = "Booking…";
+  try {
+    const data = await bookCall("POST", "/meet_book", {
+      r: MEET, test: TEST, src: SRC, website: v("website").value,
+      slot_id: Number(form.querySelector("input[name=slot]:checked").value),
+      name: v("name").value.trim(), phone: v("phone").value.trim(), email: v("email").value.trim(),
+      linkedin: v("linkedin").value.trim(), accept_pay: v("accept_pay") ? v("accept_pay").checked : false,
+      consent: v("consent").checked,
+    });
+    if (!data.token) throw new Error("Something went wrong. Please try again.");
+    // From here on it's their private booking page: they can come back to it to change or cancel.
+    history.replaceState(null, "", "?book=" + encodeURIComponent(data.token));
+    BOOK = data.token;
+    bookState = data;
+    renderBooking();
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  } catch (err) {
+    const keep = { name: v("name").value, phone: v("phone").value, email: v("email").value, linkedin: v("linkedin").value,
+      accept_pay: v("accept_pay")?.checked, consent: v("consent").checked };
+    try { meetState = await bookCall("GET", `/meet?r=${encodeURIComponent(MEET)}${TEST ? "&test=1" : ""}`); } catch { /* keep the old list */ }
+    renderMeet(err.message);
+    const f2 = document.getElementById("mf");
+    if (f2) for (const [k, val] of Object.entries(keep)) {
+      const el = f2.elements[k];
+      if (!el) continue;
+      if (el.type === "checkbox") el.checked = !!val; else el.value = val;
+    }
+  }
+}
+
+async function showMeet() {
+  const robots = document.createElement("meta");
+  robots.name = "robots"; robots.content = "noindex";
+  document.head.appendChild(robots);
+  try {
+    meetState = await bookCall("GET", `/meet?r=${encodeURIComponent(MEET)}${TEST ? "&test=1" : ""}`);
+  } catch (e) {
+    app.innerHTML = `<div class="hero"><h1>Group interview</h1></div><div class="empty"><h3>${esc(e.message)}</h3>
+      <p class="muted" style="margin:6px 0 0">See our <a href="./">open roles</a>.</p></div>`;
+    return;
+  }
+  renderMeet();
+}
+
 const slug = qs.get("r");
-BOOK ? showBooking() : slug ? showRole(slug) : showList();
+BOOK ? showBooking() : MEET ? showMeet() : slug ? showRole(slug) : showList();
 </script>
 </body>
 </html>
