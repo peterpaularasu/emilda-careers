@@ -90,6 +90,10 @@
   a.btn-link { display: inline-block; font-weight: 700; font-size: 16px; text-decoration: none; color: var(--ink);
                border: 1px solid var(--ink); border-radius: 999px; padding: 12px 24px; }
   button.ghost.bad { color: var(--bad); border-color: var(--bad); }
+  a.btn-link.primary { background: var(--ink); color: #fff; }
+  a.meetlink { font-weight: 700; color: var(--ink); word-break: break-all; }
+  .callinks { font-size: 15px; margin-top: 14px !important; }
+  .callinks a { font-weight: 700; color: var(--ink); }
   /* shared booking link (?meet=slug): pay terms people accept before booking */
   .paybox { background: #fff8ec; border: 1px solid #ef9f27; border-radius: var(--r); padding: 18px 20px; margin: 22px 0 6px; }
   .paybox h3 { color: #633806; }
@@ -337,15 +341,25 @@ async function bookCall(method, path, body) {
   return data;
 }
 
-function icsFor(st) {
+// Calendar and save links for a booked meeting. Real URLs (not page-made files), so they also work
+// inside the LinkedIn and WhatsApp in-app browsers.
+function calLinks(st) {
   const b = st.booked;
   const start = new Date(b.starts_at), end = new Date(start.getTime() + (b.minutes || 45) * 60000);
   const f = (d) => d.toISOString().replace(/[-:]/g, "").replace(/\.\d{3}/, "");
-  const lines = ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//Emilda & Co//Careers//EN", "BEGIN:VEVENT",
-    `UID:${b.id}-${f(start)}@emilda-careers`, `DTSTAMP:${f(new Date())}`, `DTSTART:${f(start)}`, `DTEND:${f(end)}`,
-    `SUMMARY:${st.role} group meeting · ${st.company}`, `DESCRIPTION:${String(b.place || "").replace(/[\n,;]/g, " ")}`,
-    "END:VEVENT", "END:VCALENDAR"];
-  return URL.createObjectURL(new Blob([lines.join("\r\n")], { type: "text/calendar" }));
+  const page = location.origin + location.pathname + "?book=" + encodeURIComponent(BOOK);
+  const title = `Group interview · ${st.company}`;
+  const where = b.join_link || (b.mode === "online" ? "Online" : String(b.place || "").replace(/^Place: |\.$/g, ""));
+  const details = [`Group interview for ${st.role} at ${st.company}.`,
+    b.join_link ? `Join on Google Meet: ${b.join_link}` : b.place, `Your booking: ${page}`].filter(Boolean).join("\n");
+  const g = new URLSearchParams({ action: "TEMPLATE", text: title, dates: `${f(start)}/${f(end)}`, details, location: where });
+  const wa = [`My ${st.company} group interview: ${b.label} (${b.minutes} min).`,
+    b.join_link ? `Join on Google Meet: ${b.join_link}` : b.place, `Booking: ${page}`].filter(Boolean).join("\n");
+  return {
+    google: "https://calendar.google.com/calendar/render?" + g.toString(),
+    ics: `${API}/ics?t=${encodeURIComponent(BOOK)}`,
+    whatsapp: "https://wa.me/?text=" + encodeURIComponent(wa),
+  };
 }
 
 function slotListHTML(slots) {
@@ -374,16 +388,25 @@ function renderBooking(errMsg) {
   const st = bookState;
   document.title = `Group meeting · ${st.role} · Emilda & Co`;
   const slotList = slotListHTML(st.slots);
+  const cal = st.booked ? calLinks(st) : null;
+  const join = st.booked && st.booked.join_link;
   const booked = st.booked ? `
     <div class="booked">
       <h3>You're booked</h3>
       <p><strong>${esc(st.booked.label)}</strong> · ${esc(st.booked.minutes)} min</p>
-      <p>${esc(st.booked.place)}</p>
+      ${join ? `<p>It's online, on Google Meet. At the time, join here:<br>
+          <a class="meetlink" href="${esc(join)}" target="_blank" rel="noopener">${esc(join.replace(/^https:\/\//, ""))}</a></p>`
+        : `<p>${esc(st.booked.place)}</p>`}
       ${st.booked.note ? `<p class="muted">${esc(st.booked.note)}</p>` : ""}
       <div class="actions">
-        <a class="btn-link" href="${icsFor(st)}" download="emilda-group-meeting.ics">Add to calendar</a>
-        ${st.can_change ? '<button type="button" class="ghost bad" id="cancelBtn">Cancel booking</button>' : ""}
+        ${join ? `<a class="btn-link primary" href="${esc(join)}" target="_blank" rel="noopener">Join Google Meet</a>` : ""}
+        <a class="btn-link" href="${esc(cal.whatsapp)}" target="_blank" rel="noopener">Send to my WhatsApp</a>
       </div>
+      <p class="callinks">Add to your calendar:
+        <a href="${esc(cal.google)}" target="_blank" rel="noopener">Google Calendar</a> ·
+        <a href="${esc(cal.ics)}">iPhone / other</a></p>
+      <p class="muted" style="margin-top:10px">Keep this page: it has your joining link, and you can change or cancel here.</p>
+      ${st.can_change ? '<div class="actions"><button type="button" class="ghost bad" id="cancelBtn">Cancel booking</button></div>' : ""}
       ${st.can_change ? "" : '<p class="muted" style="margin-top:10px">It\'s less than an hour away, so it can\'t be changed here. Reply to our message if something comes up.</p>'}
     </div>` : "";
   const picker = !st.booked || st.can_change ? (st.slots.length ? `
